@@ -1,23 +1,46 @@
 import sys, time, threading, itertools
 
 
-class Spinner:
-    FRAMES = ["\\", "|", "/", "-"]
+THEMES = {
+    "classic":  ["|", "/", "-", "\\"],
+    "dots":     [".", "..", "...", "...."],
+    "braille":  ["⠁", "⠂", "⠄", "⡀", "⢀", "⠠", "⠐", "⠈"],
+    "arc":      ["◜", "◝", "◞", "◟"],
+    "bounce":   ["[.  ]", "[ . ]", "[  .]", "[ . ]"],
+    "arrow":    ["←", "↑", "→", "↓"],
+}
 
-    def __init__(self, message: str = "", delay: float = 0.1, stream=sys.stderr):
-        self.message = message
-        self.delay   = delay
-        self.stream  = stream
-        self._thread  = None
+COLORS = {
+    "red":    "[31m", "green":  "[32m",
+    "yellow": "[33m", "blue":   "[34m",
+    "cyan":   "[36m", "white":  "[37m", "reset": "[0m",
+}
+
+
+def colored(text, color):
+    if not sys.stderr.isatty(): return text
+    return COLORS.get(color, "") + text + COLORS["reset"]
+
+
+class Spinner:
+    def __init__(self, message: str = "", delay: float = 0.1,
+                 theme: str = "classic", color: str = "cyan", stream=sys.stderr):
+        self.message  = message
+        self.delay    = delay
+        self.frames   = THEMES.get(theme, THEMES["classic"])
+        self.color    = color
+        self.stream   = stream
         self._running = False
+        self._thread  = None
 
     def _spin(self):
-        for frame in itertools.cycle(self.FRAMES):
+        for frame in itertools.cycle(self.frames):
             if not self._running: break
-            self.stream.write(f"{frame} {self.message}")
+            f = colored(frame, self.color)
+            self.stream.write(f"{f} {self.message}")
             self.stream.flush()
             time.sleep(self.delay)
-        self.stream.write("" + " " * (len(self.message) + 4) + "")
+        self.stream.write("" + " " * (len(self.message) + 6) + "")
         self.stream.flush()
 
     def start(self):
@@ -26,21 +49,29 @@ class Spinner:
         self._thread.start()
         return self
 
-    def stop(self):
+    def stop(self, final_message: str = ""):
         self._running = False
         if self._thread: self._thread.join()
+        if final_message:
+            self.stream.write(f"{final_message}
+"); self.stream.flush()
+
+    def ok(self,   msg=""): self.stop(colored("v", "green")   + f" {msg or self.message}")
+    def fail(self, msg=""): self.stop(colored("X", "red")     + f" {msg or self.message}")
+    def warn(self, msg=""): self.stop(colored("!", "yellow")  + f" {msg or self.message}")
 
     def __enter__(self): return self.start()
-    def __exit__(self, *_): self.stop()
+    def __exit__(self, exc_type, *_):
+        if exc_type: self.fail()
+        else: self.ok()
 
 
-def spin(message: str, delay: float = 0.1):
-    """Decorator that shows a spinner while the function runs."""
+def spin(message: str, theme: str = "classic", color: str = "cyan"):
     import functools
     def decorator(fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
-            with Spinner(message, delay):
+            with Spinner(message, theme=theme, color=color):
                 return fn(*args, **kwargs)
         return wrapper
     return decorator
